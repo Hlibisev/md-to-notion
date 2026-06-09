@@ -13,6 +13,9 @@ DEFAULT_ANNOTATIONS: dict[str, bool | str] = {
     "color": "default",
 }
 
+# Notion rejects rich_text arrays longer than this per block field.
+MAX_RICH_TEXT_ITEMS = 100
+
 
 def plain_text_from_inline_tokens(tokens: list[dict[str, Any]]) -> str:
     """Extract readable text from Mistune inline tokens."""
@@ -49,13 +52,17 @@ def rich_text_from_inline_tokens(
     rich: list[dict[str, Any]] = []
     for token in tokens or []:
         rich.extend(_render_inline(token, annotations={}, max_content_length=max_content_length))
-    return _merge_compatible_rich_text(rich, max_content_length=max_content_length)
+    merged = _merge_compatible_rich_text(rich, max_content_length=max_content_length)
+    return _enforce_rich_text_item_limit(merged, max_content_length=max_content_length)
 
 
 def plain_rich_text(text: str, *, max_content_length: int = 1900) -> list[dict[str, Any]]:
     """Create plain Notion rich text from a string."""
 
-    return _text_objects(text, {}, None, max_content_length=max_content_length)
+    return _enforce_rich_text_item_limit(
+        _text_objects(text, {}, None, max_content_length=max_content_length),
+        max_content_length=max_content_length,
+    )
 
 
 def _render_inline(
@@ -150,6 +157,18 @@ def _split_text(text: str, max_content_length: int) -> list[str]:
     if len(text) <= max_content_length:
         return [text]
     return [text[i : i + max_content_length] for i in range(0, len(text), max_content_length)]
+
+
+def _enforce_rich_text_item_limit(
+    items: list[dict[str, Any]],
+    *,
+    max_content_length: int,
+) -> list[dict[str, Any]]:
+    if len(items) <= MAX_RICH_TEXT_ITEMS:
+        return items
+
+    plain = "".join(str(item.get("plain_text", "")) for item in items)
+    return _text_objects(plain, {}, None, max_content_length=max_content_length)
 
 
 def _merge_compatible_rich_text(
